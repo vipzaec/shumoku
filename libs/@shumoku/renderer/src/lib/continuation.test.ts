@@ -22,6 +22,28 @@ describe('paired continuation geometry', () => {
     expect(geometry?.ends.map((end) => end.badgeX)).toEqual([178, 422])
   })
 
+  it('fits a long marker label within a wider badge and export bounds', () => {
+    const label = 'Очень длинная подпись связи с удалённым сервером мониторинга'
+    const connection = edge({
+      enabled: true,
+      label,
+      source: { x: -80, y: -30 },
+    })
+    const geometry = continuationGeometry(connection)
+    expect(geometry?.label).toBe(label)
+    expect(geometry?.displayLabel).toHaveLength(15)
+    expect(geometry?.displayLabel.endsWith('…')).toBe(true)
+    expect(geometry?.badgeWidth).toBeGreaterThan(68)
+    const defaultEnds = continuationGeometry(edge({ enabled: true, label }))?.ends
+    expect((defaultEnds?.[0]?.badgeX ?? 0) + (geometry?.badgeWidth ?? 0) / 2).toBeLessThan(
+      (defaultEnds?.[1]?.badgeX ?? 0) - (geometry?.badgeWidth ?? 0) / 2,
+    )
+    const bounds = continuationBoundsFromEdges({ x: 0, y: 0, width: 600, height: 400 }, [
+      connection,
+    ])
+    expect(bounds.x).toBeLessThan(-80 - (geometry?.badgeWidth ?? 0) / 2)
+  })
+
   it('does not reinterpret ordinary or invalid links as continuations', () => {
     expect(continuationGeometry(edge({ enabled: false, label: 'LAN-42' }))).toBeNull()
     expect(continuationGeometry(edge({ enabled: true, label: '  ' }))).toBeNull()

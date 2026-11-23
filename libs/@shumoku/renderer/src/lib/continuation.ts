@@ -10,6 +10,8 @@ import { polylinePath } from './svg-coords'
 
 export interface ContinuationGeometry {
   label: string
+  displayLabel: string
+  badgeWidth: number
   path: string
   ends: Array<{ x: number; y: number; badgeX: number; badgeY: number }>
   segments: Position[][]
@@ -35,6 +37,19 @@ export function continuationGeometry(
   if (config.enabled !== true || typeof config.label !== 'string' || !config.label.trim())
     return null
   if (!edge.fromPort || !edge.toPort) return null
+  const label = config.label.trim()
+  const glyphs = Array.from(label)
+  const displayLabel = glyphs.length > 15 ? `${glyphs.slice(0, 14).join('')}…` : label
+  // A conservative width estimate works in both browser and static exports.
+  // Keep short ASCII markers at their historic 68-unit width.
+  const badgeWidth = Math.max(
+    68,
+    Array.from(displayLabel).reduce(
+      (width, glyph) => width + ((glyph.codePointAt(0) ?? 0) < 128 ? 8 : 9),
+      16,
+    ),
+  )
+  const badgeExtra = (badgeWidth - 68) / 2
   const length =
     typeof config.length === 'number' && Number.isFinite(config.length)
       ? Math.max(28, Math.min(160, config.length))
@@ -69,12 +84,12 @@ export function continuationGeometry(
             Number.isFinite(position.y)
           ? { x: position.x, y: position.y }
           : null
-    const badgeX = placed?.x ?? x + normal.x * (length + 30)
-    const badgeY = placed?.y ?? y + normal.y * (length + 30)
+    const badgeX = placed?.x ?? x + normal.x * (length + 30 + badgeExtra)
+    const badgeY = placed?.y ?? y + normal.y * (length + 30 + badgeExtra)
     const dx = badgeX - x
     const dy = badgeY - y
     const distance = Math.hypot(dx, dy)
-    const stubLength = Math.max(0, distance - 30)
+    const stubLength = Math.max(0, distance - 30 - badgeExtra)
     const direction = distance > 0 ? { x: dx / distance, y: dy / distance } : normal
     return {
       x: x + direction.x * stubLength,
@@ -102,7 +117,9 @@ export function continuationGeometry(
         ],
   ]
   return {
-    label: config.label.trim(),
+    label,
+    displayLabel,
+    badgeWidth,
     path: segments.map((points) => polylinePath(points, 12)).join(' '),
     ends: [from, to],
     segments,
@@ -135,9 +152,9 @@ export function continuationBoundsFromEdges(
     const geometry = continuationGeometry(edge, nodes, subgraphs)
     if (!geometry) continue
     for (const end of geometry.ends) {
-      minX = Math.min(minX, end.badgeX - 36, end.x)
+      minX = Math.min(minX, end.badgeX - geometry.badgeWidth / 2 - 2, end.x)
       minY = Math.min(minY, end.badgeY - 12, end.y)
-      maxX = Math.max(maxX, end.badgeX + 36, end.x)
+      maxX = Math.max(maxX, end.badgeX + geometry.badgeWidth / 2 + 2, end.x)
       maxY = Math.max(maxY, end.badgeY + 12, end.y)
     }
     for (const point of geometry.segments.flat()) {

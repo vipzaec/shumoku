@@ -392,7 +392,7 @@
           // transform that is not reflected in the SVG screen CTM.
           const badge = e.currentTarget.querySelector('rect')
           const screenBounds = badge?.getBoundingClientRect()
-          const badgeWidth = Number(badge?.getAttribute('width')) || 68
+          const badgeWidth = Number(badge?.getAttribute('width')) || continuation.badgeWidth
           const badgeHeight = Number(badge?.getAttribute('height')) || 20
           terminalDragStart = {
             x: e.clientX,
@@ -410,9 +410,9 @@
         style={routeEdit ? 'cursor: grab; touch-action: none' : 'cursor: pointer'}
       >
         <rect
-          x={terminal.badgeX - 34}
+          x={terminal.badgeX - continuation.badgeWidth / 2}
           y={terminal.badgeY - 10}
-          width="68"
+          width={continuation.badgeWidth}
           height="20"
           rx="5"
           fill={selected ? colors.selection : '#1e293b'}
@@ -428,7 +428,7 @@
           fill="white"
           pointer-events="none"
         >
-          {continuation.label}
+          {continuation.displayLabel}
         </text>
         <title>
           One logical connection: {continuation.label}.

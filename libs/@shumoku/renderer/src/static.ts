@@ -391,8 +391,9 @@ function renderEdge(
         (terminal, index) => `
   <circle cx="${terminal.x}" cy="${terminal.y}" r="4" fill="${stroke}"/>
   <g data-continuation-end="${index === 0 ? 'source' : 'destination'}">
-    <rect x="${terminal.badgeX - 34}" y="${terminal.badgeY - 10}" width="68" height="20" rx="5" fill="#1e293b" stroke="white" stroke-width="1"/>
-    <text x="${terminal.badgeX}" y="${terminal.badgeY + 3}" text-anchor="middle" font-size="9" font-weight="700" fill="white">${esc(continuation.label)}</text>
+    <rect x="${terminal.badgeX - continuation.badgeWidth / 2}" y="${terminal.badgeY - 10}" width="${continuation.badgeWidth}" height="20" rx="5" fill="#1e293b" stroke="white" stroke-width="1"/>
+    <text x="${terminal.badgeX}" y="${terminal.badgeY + 3}" text-anchor="middle" font-size="9" font-weight="700" fill="white">${esc(continuation.displayLabel)}</text>
+    <title>${esc(continuation.label)}</title>
   </g>`,
       )
       .join('') ?? ''

@@ -11,6 +11,48 @@ import { describe, expect, it } from 'vitest'
 import { renderSvgString } from './static.js'
 
 describe('renderSvgString', () => {
+  it('exports a long continuation label inside its badge and preserves the full tooltip', async () => {
+    const label = 'Очень длинная подпись связи с удалённым сервером мониторинга'
+    const from: ResolvedPort = {
+      id: 'source:out',
+      nodeId: 'source',
+      label: 'OUT',
+      side: 'right',
+      absolutePosition: { x: 100, y: 100 },
+      size: { width: 8, height: 8 },
+    }
+    const to: ResolvedPort = {
+      id: 'target:in',
+      nodeId: 'target',
+      label: 'IN',
+      side: 'left',
+      absolutePosition: { x: 500, y: 100 },
+      size: { width: 8, height: 8 },
+    }
+    const ports = new Map([
+      [from.id, from],
+      [to.id, to],
+    ])
+    const edges = await routeEdges(new Map(), ports, [
+      {
+        id: 'link',
+        from: { node: 'source', port: 'out' },
+        to: { node: 'target', port: 'in' },
+        metadata: { continuation: { enabled: true, label } },
+      },
+    ])
+    const svg = renderSvgString({
+      nodes: new Map(),
+      ports,
+      edges,
+      subgraphs: new Map(),
+      bounds: { x: 0, y: 0, width: 600, height: 200 },
+    })
+    expect(svg).toMatch(/width="1[0-9][0-9]" height="20"/)
+    expect(svg).toContain('…</text>')
+    expect(svg).toContain(`<title>${label}</title>`)
+  })
+
   it('exports the obstacle detour even when a connection prefers a straight path', async () => {
     const from: ResolvedPort = {
       id: 'source:out',
