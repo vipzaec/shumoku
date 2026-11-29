@@ -269,6 +269,41 @@ export function autoLayoutFlatTree(
     sizeById.set(n.id, engine.nodeFootprint(n, ports ? { portsBySide: ports } : undefined))
   }
 
+  // An operator-positioned graph needs port placement and group hulls, not a
+  // provisional automatic arrangement that will immediately be discarded.
+  // Besides wasting work, that temporary arrangement can leave huge group
+  // bounds behind when a saved layout is reopened. Empty groups without a
+  // stored box still use the ordinary layout to obtain a visible footprint.
+  const allNodesPositioned = opts.fixed.size === graph.nodes.length
+  const populatedGroups = new Set<string>()
+  for (const node of graph.nodes) if (node.parent) populatedGroups.add(node.parent)
+  for (const group of graph.subgraphs ?? []) if (group.parent) populatedGroups.add(group.parent)
+  if (
+    allNodesPositioned &&
+    (graph.subgraphs ?? []).every((group) => group.bounds || populatedGroups.has(group.id))
+  ) {
+    const nodes = new Map<string, Node>(
+      graph.nodes.map((node) => [node.id, { ...node, size: sizeById.get(node.id) ?? node.size }]),
+    )
+    const subgraphs = new Map<string, Subgraph>(
+      (graph.subgraphs ?? []).map((group) => [group.id, group]),
+    )
+    const ports = placePorts(nodes, graph.links, opts.direction)
+    rebalanceSubgraphs(nodes, subgraphs, ports, {
+      subgraphPadding: opts.subgraphPadding,
+      subgraphLabelHeight: opts.subgraphLabelHeight,
+      direction: opts.direction,
+      preservePositions: true,
+    })
+    const settledPorts = placePorts(nodes, graph.links, opts.direction)
+    for (const [portId, port] of settledPorts) {
+      if (nodes.get(port.nodeId)?.metadata?.['presentationRole'] === 'subgraph-boundary-port')
+        continue
+      ports.set(portId, port)
+    }
+    return { nodes, ports, subgraphs, bounds: computeBounds(nodes, subgraphs) }
+  }
+
   // 3. Run flat-tree algorithm. The existing layoutFlatTree
   // takes the count-only PortsBySide form (its port-extent
   // adapter uses only the per-side existence flag). We convert
@@ -303,10 +338,6 @@ export function autoLayoutFlatTree(
     nodes.set(n.id, folded)
   }
   const subgraphs = new Map<string, Subgraph>()
-  const allNodesPositioned = opts.fixed.size === graph.nodes.length
-  const populatedGroups = new Set<string>()
-  for (const node of graph.nodes) if (node.parent) populatedGroups.add(node.parent)
-  for (const group of graph.subgraphs ?? []) if (group.parent) populatedGroups.add(group.parent)
   for (const s of graph.subgraphs ?? []) {
     const bounds = result.subgraphBounds.get(s.id)
     // A fully positioned graph uses the authored node coordinates. The

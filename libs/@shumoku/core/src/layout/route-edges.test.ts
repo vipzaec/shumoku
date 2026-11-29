@@ -401,6 +401,15 @@ describe('routeEdges — obstacle avoidance', () => {
     expect([...around.values()][0]?.route?.points?.length).toBeGreaterThan(2)
   })
 
+  test('uses a light pointer-move preview and restores obstacle routing when settled', async () => {
+    const nodes = new Map([['middle', obstacle('middle', 200, 100)]])
+    const connection = link('source:out', 'target:in')
+    const preview = await routeEdges(nodes, ports, [connection], undefined, { preview: true })
+    const settled = await routeEdges(nodes, ports, [connection])
+    expect([...preview.values()][0]?.route).toBeUndefined()
+    expect([...settled.values()][0]?.route?.points.length).toBeGreaterThan(2)
+  })
+
   test('smooth describes the line shape, while an obstacle still requires a detour', async () => {
     const nodes = new Map([['middle', obstacle('middle', 200, 100)]])
     const smooth = await routeEdges(nodes, ports, [

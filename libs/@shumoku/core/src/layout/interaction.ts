@@ -691,7 +691,7 @@ export async function moveNode(
   }
 
   // 5. Re-route edges
-  const edges = await routeFn(newNodes, newPorts, links)
+  const edges = await routeFn(newNodes, newPorts, links, newSubgraphs)
 
   return { nodes: newNodes, ports: newPorts, edges, subgraphs: newSubgraphs }
 }
@@ -741,7 +741,7 @@ export async function moveSubgraph(
   })
 
   // Re-route edges
-  const edges = await routeFn(newNodes, newPorts, links)
+  const edges = await routeFn(newNodes, newPorts, links, newSubgraphs)
 
   return { nodes: newNodes, ports: newPorts, edges, subgraphs: newSubgraphs }
 }

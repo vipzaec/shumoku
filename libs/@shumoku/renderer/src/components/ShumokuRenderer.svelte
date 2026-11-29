@@ -66,7 +66,9 @@
     for (const k of [...target.keys()]) {
       if (!next.has(k)) target.delete(k)
     }
-    for (const [k, v] of next) target.set(k, v)
+    for (const [k, v] of next) {
+      if (target.get(k) !== v) target.set(k, v)
+    }
   }
 
   interface RendererProps extends RendererOverlaySnippets {
@@ -469,22 +471,48 @@
     ondragstart?.(id)
   }
 
-  function handleDragEnd(id: string) {
+  async function handleDragEnd(id: string) {
     multiDragOrigin = null
+    replaceMap(edges, await routeEdges(nodes, ports, links, subgraphs))
     ondragend?.(id)
+  }
+
+  const previewRoute = (
+    movingNodes: Map<string, Node>,
+    movingPorts: Map<string, ResolvedPort>,
+    movingLinks: readonly Link[],
+    movingSubgraphs?: Map<string, Subgraph>,
+  ) => routeEdges(movingNodes, movingPorts, movingLinks, movingSubgraphs, { preview: true })
+
+  function replacePreviewEdges(next: Map<string, ResolvedEdge>) {
+    const merged = new Map<string, ResolvedEdge>()
+    const samePoint = (a: { x: number; y: number }, b: { x: number; y: number }) =>
+      a.x === b.x && a.y === b.y
+    for (const [id, edge] of next) {
+      const previous = edges.get(id)
+      merged.set(
+        id,
+        previous &&
+          samePoint(previous.fromPort.absolutePosition, edge.fromPort.absolutePosition) &&
+          samePoint(previous.toPort.absolutePosition, edge.toPort.absolutePosition)
+          ? previous
+          : edge,
+      )
+    }
+    replaceMap(edges, merged)
   }
 
   async function handleDragMove(id: string, x: number, y: number) {
     const state = { nodes, ports, subgraphs }
     const result = nodes.has(id)
-      ? await moveNode(id, x, y, state, links)
+      ? await moveNode(id, x, y, state, links, undefined, previewRoute)
       : subgraphs.has(id)
-        ? await moveSubgraph(id, x, y, state, links)
+        ? await moveSubgraph(id, x, y, state, links, previewRoute)
         : null
     if (!result) return
     replaceMap(nodes, result.nodes)
     replaceMap(ports, result.ports)
-    replaceMap(edges, result.edges)
+    replacePreviewEdges(result.edges)
     if (result.subgraphs) replaceMap(subgraphs, result.subgraphs)
 
     if (!multiDragOrigin?.has(id)) return
@@ -500,14 +528,14 @@
       const ty = sorigin.y + dy
       const st = { nodes, ports, subgraphs }
       const r = nodes.has(sid)
-        ? await moveNode(sid, tx, ty, st, links)
+        ? await moveNode(sid, tx, ty, st, links, undefined, previewRoute)
         : subgraphs.has(sid)
-          ? await moveSubgraph(sid, tx, ty, st, links)
+          ? await moveSubgraph(sid, tx, ty, st, links, previewRoute)
           : null
       if (!r) continue
       replaceMap(nodes, r.nodes)
       replaceMap(ports, r.ports)
-      replaceMap(edges, r.edges)
+      replacePreviewEdges(r.edges)
       if (r.subgraphs) replaceMap(subgraphs, r.subgraphs)
     }
   }

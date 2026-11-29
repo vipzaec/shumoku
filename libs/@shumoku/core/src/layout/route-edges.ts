@@ -118,6 +118,7 @@ export async function routeEdges(
   ports: Map<string, ResolvedPort>,
   links: readonly Link[],
   subgraphs?: Map<string, Subgraph>,
+  options: { preview?: boolean } = {},
 ): Promise<Map<string, ResolvedEdge>> {
   const edges = new Map<string, ResolvedEdge>()
   for (const [i, link] of links.entries()) {
@@ -163,6 +164,12 @@ export async function routeEdges(
       link,
     })
   }
+  // Pointer moves only need a responsive preview. The settled layout is
+  // routed again on pointer release, including obstacle and crossing repair.
+  if (options.preview) {
+    assignLaneOffsets(edges)
+    return edges
+  }
   // Keep ordinary connections as smooth port-anchored beziers. Only curves
   // that actually enter an unrelated node receive a rounded polyline detour.
   // This preserves the clean default while ensuring a wire never disappears
@@ -195,7 +202,14 @@ function reduceLineCrossings(
 ): void {
   if (edges.size > 120) return // bounded layout cost for very large diagrams
   const list = [...edges.values()]
-  const points = (edge: ResolvedEdge): RoutePoint[] => edge.route?.points ?? sampleBezier(edge)
+  const sampled = new Map<ResolvedEdge, RoutePoint[]>()
+  const points = (edge: ResolvedEdge): RoutePoint[] => {
+    const cached = sampled.get(edge)
+    if (cached) return cached
+    const path = edge.route?.points ?? sampleBezier(edge)
+    sampled.set(edge, path)
+    return path
+  }
   const intersection = (a: RoutePoint, b: RoutePoint, c: RoutePoint, d: RoutePoint) => {
     const denominator = (d.y - c.y) * (b.x - a.x) - (d.x - c.x) * (b.y - a.y)
     if (Math.abs(denominator) < 1e-8) return null
@@ -235,6 +249,13 @@ function reduceLineCrossings(
       for (const second of list.slice(i + 1)) count += hits(first, second).length
     return count
   }
+  const touching = (edge: ResolvedEdge) => {
+    let count = 0
+    for (const other of list) {
+      if (other !== edge) count += hits(edge, other).length
+    }
+    return count
+  }
   let score = total()
   if (!score) return
   // Each accepted move removes at least one crossing, so the pass ends.
@@ -256,6 +277,8 @@ function reduceLineCrossings(
           const savedPoints = edge.points
           const savedFromLane = edge.fromLateralOffset
           const savedToLane = edge.toLateralOffset
+          const savedSample = points(edge)
+          const oldCrossings = touching(edge)
           const other = edge === first ? second : first
           const otherPath = points(other)
           const barriers: RouteRect[] = []
@@ -297,9 +320,10 @@ function reduceLineCrossings(
             edge.points = detour
             edge.fromLateralOffset = undefined
             edge.toLateralOffset = undefined
-            const candidateScore = total()
-            if (candidateScore < score) {
-              score = candidateScore
+            sampled.delete(edge)
+            const candidateCrossings = touching(edge)
+            if (candidateCrossings < oldCrossings) {
+              score += candidateCrossings - oldCrossings
               improved = true
               break
             }
@@ -309,6 +333,7 @@ function reduceLineCrossings(
           edge.points = savedPoints
           edge.fromLateralOffset = savedFromLane
           edge.toLateralOffset = savedToLane
+          sampled.set(edge, savedSample)
         }
       }
     }
