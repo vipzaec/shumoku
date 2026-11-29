@@ -74,6 +74,21 @@
       height: subgraph.bounds?.height ?? 0,
     },
   })
+  let dragTarget: { x: number; y: number } | null = null
+  function startDrag() {
+    dragTarget = { x: subgraph.bounds?.x ?? 0, y: subgraph.bounds?.y ?? 0 }
+    ondragstart?.(subgraph.id)
+  }
+  function moveDrag(dx: number, dy: number) {
+    if (!dragTarget) return
+    dragTarget.x += dx
+    dragTarget.y += dy
+    ondragmove?.(subgraph.id, dragTarget.x, dragTarget.y)
+  }
+  function endDrag() {
+    dragTarget = null
+    ondragend?.(subgraph.id)
+  }
 </script>
 
 {#if !titleOnly}
@@ -95,9 +110,9 @@
       oncontextmenu={(e) => { if (preventContextMenuDefault) e.preventDefault(); onselect?.(subgraph.id, e); onctx?.(subgraph.id, e) }}
       use:elementDrag={() => ({
       filter: (e) => e.button === 0 && interactive,
-      onStart: () => ondragstart?.(subgraph.id),
-      onDrag: (dx, dy) => ondragmove?.(subgraph.id, (subgraph.bounds?.x ?? 0) + dx, (subgraph.bounds?.y ?? 0) + dy),
-      onEnd: () => ondragend?.(subgraph.id),
+      onStart: startDrag,
+      onDrag: moveDrag,
+      onEnd: endDrag,
     })}
     />
     {@render overlay?.(subgraph, overlayContext)}
@@ -115,9 +130,9 @@
       oncontextmenu={(e) => { if (preventContextMenuDefault) e.preventDefault(); onselect?.(subgraph.id, e); onctx?.(subgraph.id, e) }}
       use:elementDrag={() => ({
       filter: (e) => e.button === 0 && interactive,
-      onStart: () => ondragstart?.(subgraph.id),
-      onDrag: (dx, dy) => ondragmove?.(subgraph.id, (subgraph.bounds?.x ?? 0) + dx, (subgraph.bounds?.y ?? 0) + dy),
-      onEnd: () => ondragend?.(subgraph.id),
+      onStart: startDrag,
+      onDrag: moveDrag,
+      onEnd: endDrag,
     })}
     />
   </g>

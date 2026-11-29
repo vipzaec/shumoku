@@ -245,6 +245,40 @@ describe('manual group movement', () => {
     expect(moved?.subgraphs?.get('vm')?.bounds).toEqual(outerBounds)
   })
 
+  it('defers container resizing during drag preview and settles it afterward', async () => {
+    const nodes = new Map<string, Node>([
+      [
+        'service',
+        {
+          id: 'service',
+          label: 'Service',
+          parent: 'vm',
+          position: { x: 150, y: 150 },
+          size: { width: 100, height: 60 },
+        },
+      ],
+    ])
+    const subgraphs = new Map<string, Subgraph>([
+      ['vm', { id: 'vm', bounds: { x: 0, y: 0, width: 300, height: 300 } }],
+    ])
+    const preview = await moveNode(
+      'service',
+      350,
+      150,
+      { nodes, ports: new Map(), subgraphs },
+      [],
+      undefined,
+      undefined,
+      { preview: true },
+    )
+    expect(preview?.nodes.get('service')?.position).toEqual({ x: 350, y: 150 })
+    expect(preview?.subgraphs).toBeUndefined()
+    expect(subgraphs.get('vm')?.bounds).toEqual({ x: 0, y: 0, width: 300, height: 300 })
+
+    const settled = await moveNode('service', 350, 150, { nodes, ports: new Map(), subgraphs }, [])
+    expect(settled?.subgraphs?.get('vm')?.bounds?.width).toBeGreaterThan(300)
+  })
+
   it('moves only the selected group and leaves a neighboring group in place', async () => {
     const nodes = new Map<string, Node>([
       [

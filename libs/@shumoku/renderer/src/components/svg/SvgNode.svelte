@@ -155,6 +155,10 @@
     if (preventContextMenuDefault) ev.preventDefault()
     onctx?.(node.id, ev)
   }
+
+  // Keep the pointer's intended position independent of reactive render
+  // updates. Incremental drag deltas must not be lost while a frame is busy.
+  let dragTarget: { x: number; y: number } | null = null
 </script>
 
 <g
@@ -168,9 +172,20 @@
       const t = e.target as Element
       return !t.closest('.port') && !t.closest('.edge-zone') && e.button === 0 && interactive
     },
-    onStart: () => ondragstart?.(node.id),
-    onDrag: (dx, dy) => ondragmove?.(node.id, (node.position?.x ?? 0) + dx, (node.position?.y ?? 0) + dy),
-    onEnd: () => ondragend?.(node.id),
+    onStart: () => {
+      dragTarget = { x: node.position?.x ?? 0, y: node.position?.y ?? 0 }
+      ondragstart?.(node.id)
+    },
+    onDrag: (dx, dy) => {
+      if (!dragTarget) return
+      dragTarget.x += dx
+      dragTarget.y += dy
+      ondragmove?.(node.id, dragTarget.x, dragTarget.y)
+    },
+    onEnd: () => {
+      dragTarget = null
+      ondragend?.(node.id)
+    },
   })}
   onclick={(e) => { e.stopPropagation(); onselect?.(node.id, e) }}
   onpointerenter={() => { if (interactive) hovered = true }}

@@ -452,11 +452,31 @@
   // visually rigid — drag two nodes apart, both move together; bump into
   // an obstacle, the entire group is held back by the dragged one.
   let multiDragOrigin: Map<string, { x: number; y: number }> | null = null
+  let dragAffectedGroups = new Set<string>()
+  let pendingDragMove: { id: string; x: number; y: number } | null = null
+  let dragFrame = 0
+  let activeDragMove: Promise<void> | null = null
+  let dragFinishing = false
+  let dragViewBox = $state<string | null>(null)
+
+  function includeAffectedGroups(id: string) {
+    let groupId = nodes.get(id)?.parent ?? (subgraphs.has(id) ? id : undefined)
+    while (groupId && !dragAffectedGroups.has(groupId)) {
+      dragAffectedGroups.add(groupId)
+      groupId = subgraphs.get(groupId)?.parent
+    }
+  }
 
   function handleDragStart(id: string) {
+    dragFinishing = false
+    dragViewBox = svgElement?.getAttribute('viewBox') ?? null
+    svgElement?.classList.add('drag-gesture')
+    dragAffectedGroups = new Set()
+    includeAffectedGroups(id)
     if (selection.has(id) && selection.size > 1) {
       multiDragOrigin = new Map()
       for (const sid of selection) {
+        includeAffectedGroups(sid)
         if (nodes.has(sid)) {
           const p = nodes.get(sid)?.position
           if (p) multiDragOrigin.set(sid, { x: p.x, y: p.y })
@@ -472,8 +492,32 @@
   }
 
   async function handleDragEnd(id: string) {
+    dragFinishing = true
+    if (dragFrame) cancelAnimationFrame(dragFrame)
+    dragFrame = 0
+    if (activeDragMove) await activeDragMove
+    if (pendingDragMove) {
+      const { id: pendingId, x, y } = pendingDragMove
+      pendingDragMove = null
+      await applyDragMove(pendingId, x, y)
+    }
     multiDragOrigin = null
+    if (dragAffectedGroups.size > 0) {
+      const finalNodes = new Map(nodes)
+      const finalPorts = new Map(ports)
+      const finalSubgraphs = new Map(subgraphs)
+      rebalanceSubgraphs(finalNodes, finalSubgraphs, finalPorts, {
+        preservePositions: true,
+        affectedGroupIds: dragAffectedGroups,
+      })
+      replaceMap(nodes, finalNodes)
+      replaceMap(ports, finalPorts)
+      replaceMap(subgraphs, finalSubgraphs)
+    }
+    dragAffectedGroups.clear()
     replaceMap(edges, await routeEdges(nodes, ports, links, subgraphs))
+    dragViewBox = null
+    svgElement?.classList.remove('drag-gesture')
     ondragend?.(id)
   }
 
@@ -502,12 +546,30 @@
     replaceMap(edges, merged)
   }
 
-  async function handleDragMove(id: string, x: number, y: number) {
+  function handleDragMove(id: string, x: number, y: number) {
+    pendingDragMove = { id, x, y }
+    if (dragFrame || activeDragMove || dragFinishing) return
+    dragFrame = requestAnimationFrame(() => {
+      dragFrame = 0
+      const next = pendingDragMove
+      if (!next) return
+      pendingDragMove = null
+      const work = applyDragMove(next.id, next.x, next.y)
+      activeDragMove = work
+      void work.finally(() => {
+        if (activeDragMove === work) activeDragMove = null
+        if (pendingDragMove && !dragFinishing)
+          handleDragMove(pendingDragMove.id, pendingDragMove.x, pendingDragMove.y)
+      })
+    })
+  }
+
+  async function applyDragMove(id: string, x: number, y: number) {
     const state = { nodes, ports, subgraphs }
     const result = nodes.has(id)
-      ? await moveNode(id, x, y, state, links, undefined, previewRoute)
+      ? await moveNode(id, x, y, state, links, undefined, previewRoute, { preview: true })
       : subgraphs.has(id)
-        ? await moveSubgraph(id, x, y, state, links, previewRoute)
+        ? await moveSubgraph(id, x, y, state, links, previewRoute, { preview: true })
         : null
     if (!result) return
     replaceMap(nodes, result.nodes)
@@ -528,9 +590,9 @@
       const ty = sorigin.y + dy
       const st = { nodes, ports, subgraphs }
       const r = nodes.has(sid)
-        ? await moveNode(sid, tx, ty, st, links, undefined, previewRoute)
+        ? await moveNode(sid, tx, ty, st, links, undefined, previewRoute, { preview: true })
         : subgraphs.has(sid)
-          ? await moveSubgraph(sid, tx, ty, st, links, previewRoute)
+          ? await moveSubgraph(sid, tx, ty, st, links, previewRoute, { preview: true })
           : null
       if (!r) continue
       replaceMap(nodes, r.nodes)
@@ -997,6 +1059,7 @@
     {edges}
     {subgraphs}
     {bounds}
+    viewBoxOverride={dragViewBox}
     {colors}
     {theme}
     {interactive}

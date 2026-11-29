@@ -636,6 +636,7 @@ export async function moveNode(
   links: Link[],
   gap = DEFAULT_NODE_GAP,
   routeFn = routeEdges,
+  opts: { preview?: boolean } = {},
 ): Promise<{
   nodes: Map<string, Node>
   ports: Map<string, ResolvedPort>
@@ -682,7 +683,7 @@ export async function moveNode(
 
   // 4. Rebalance subgraphs: expand bounds + push siblings
   let newSubgraphs: Map<string, Subgraph> | undefined
-  if (layout.subgraphs) {
+  if (layout.subgraphs && !opts.preview) {
     newSubgraphs = new Map(layout.subgraphs)
     rebalanceSubgraphs(newNodes, newSubgraphs, newPorts, {
       preservePositions: true,
@@ -711,6 +712,7 @@ export async function moveSubgraph(
   },
   links: Link[],
   routeFn = routeEdges,
+  opts: { preview?: boolean } = {},
 ): Promise<{
   nodes: Map<string, Node>
   ports: Map<string, ResolvedPort>
@@ -735,10 +737,11 @@ export async function moveSubgraph(
   shiftContents(sgId, dx, dy, newNodes, newSubgraphs, newPorts)
 
   // Resolve sibling collisions at this level and above
-  rebalanceSubgraphs(newNodes, newSubgraphs, newPorts, {
-    preservePositions: true,
-    affectedGroupIds: groupAndAncestors(sgId, newSubgraphs),
-  })
+  if (!opts.preview)
+    rebalanceSubgraphs(newNodes, newSubgraphs, newPorts, {
+      preservePositions: true,
+      affectedGroupIds: groupAndAncestors(sgId, newSubgraphs),
+    })
 
   // Re-route edges
   const edges = await routeFn(newNodes, newPorts, links, newSubgraphs)

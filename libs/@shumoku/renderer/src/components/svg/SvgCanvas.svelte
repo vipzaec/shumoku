@@ -25,6 +25,7 @@
     edges,
     subgraphs,
     bounds,
+    viewBoxOverride = null,
     colors,
     theme,
     interactive = false,
@@ -71,6 +72,7 @@
     edges: Map<string, ResolvedEdge>
     subgraphs: Map<string, Subgraph>
     bounds: { x: number; y: number; width: number; height: number }
+    viewBoxOverride?: string | null
     colors: RenderColors
     theme?: Theme
     interactive?: boolean
@@ -127,6 +129,7 @@
   }
 
   const viewBox = $derived.by(() => {
+    if (viewBoxOverride) return viewBoxOverride
     const fit = continuationBoundsFromEdges(bounds, edges.values(), nodes, subgraphs)
     return `${fit.x - 50} ${fit.y - 50} ${fit.width + 100} ${fit.height + 100}`
   })
@@ -423,7 +426,8 @@
        NOTE: this style element lives inside the svg (SVG namespace), so
        markup is parsed inside it — never write literal angle brackets
        in these comments or the stylesheet silently truncates there. */
-    svg.camera-gesture .node[filter] { filter: none; }
+    svg.camera-gesture .node[filter],
+    svg.drag-gesture .node[filter] { filter: none; }
     svg.camera-gesture .port-label,
     svg.camera-gesture .port-label-bg,
     svg.camera-gesture .port-label-text,

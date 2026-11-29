@@ -21,25 +21,22 @@ interface DragOptions {
 
 /** Generic drag action for any SVG element (nodes, subgraphs, etc.) */
 export function elementDrag(element: SVGElement, opts: () => DragOptions) {
-  function apply() {
-    const { interactive = true, filter, onStart, onDrag, onEnd } = opts()
-    const behavior = drag<SVGElement, unknown>()
-    behavior.filter((e) => {
+  let currentOptions = opts
+  const behavior = drag<SVGElement, unknown>()
+    .filter((e) => {
+      const { interactive = true, filter } = currentOptions()
       if (!interactive) return false
       if (filter) return filter(e)
       return e.button === 0
     })
-    behavior.on('start', () => onStart?.())
-    behavior.on('drag', (e) => onDrag(e.dx, e.dy))
-    behavior.on('end', () => onEnd?.())
-    select<SVGElement, unknown>(element).call(behavior)
-  }
-
-  apply()
+    .on('start', () => currentOptions().onStart?.())
+    .on('drag', (e) => currentOptions().onDrag(e.dx, e.dy))
+    .on('end', () => currentOptions().onEnd?.())
+  select<SVGElement, unknown>(element).call(behavior)
 
   return {
-    update() {
-      apply()
+    update(nextOptions: () => DragOptions) {
+      currentOptions = nextOptions
     },
     destroy() {
       select(element).on('.drag', null)
