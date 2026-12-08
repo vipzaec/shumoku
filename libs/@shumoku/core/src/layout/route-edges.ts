@@ -203,12 +203,29 @@ function reduceLineCrossings(
   if (edges.size > 120) return // bounded layout cost for very large diagrams
   const list = [...edges.values()]
   const sampled = new Map<ResolvedEdge, RoutePoint[]>()
+  const extents = new Map<
+    ResolvedEdge,
+    { minX: number; minY: number; maxX: number; maxY: number }
+  >()
   const points = (edge: ResolvedEdge): RoutePoint[] => {
     const cached = sampled.get(edge)
     if (cached) return cached
     const path = edge.route?.points ?? sampleBezier(edge)
     sampled.set(edge, path)
     return path
+  }
+  const extent = (edge: ResolvedEdge) => {
+    const cached = extents.get(edge)
+    if (cached) return cached
+    const box = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity }
+    for (const point of points(edge)) {
+      box.minX = Math.min(box.minX, point.x)
+      box.minY = Math.min(box.minY, point.y)
+      box.maxX = Math.max(box.maxX, point.x)
+      box.maxY = Math.max(box.maxY, point.y)
+    }
+    extents.set(edge, box)
+    return box
   }
   const intersection = (a: RoutePoint, b: RoutePoint, c: RoutePoint, d: RoutePoint) => {
     const denominator = (d.y - c.y) * (b.x - a.x) - (d.x - c.x) * (b.y - a.y)
@@ -220,6 +237,15 @@ function reduceLineCrossings(
       : null
   }
   const hits = (first: ResolvedEdge, second: ResolvedEdge): RoutePoint[] => {
+    const firstBox = extent(first)
+    const secondBox = extent(second)
+    if (
+      firstBox.maxX <= secondBox.minX ||
+      secondBox.maxX <= firstBox.minX ||
+      firstBox.maxY <= secondBox.minY ||
+      secondBox.maxY <= firstBox.minY
+    )
+      return []
     const a = points(first)
     const b = points(second)
     const crossings: RoutePoint[] = []
@@ -321,6 +347,7 @@ function reduceLineCrossings(
             edge.fromLateralOffset = undefined
             edge.toLateralOffset = undefined
             sampled.delete(edge)
+            extents.delete(edge)
             const candidateCrossings = touching(edge)
             if (candidateCrossings < oldCrossings) {
               score += candidateCrossings - oldCrossings
@@ -334,6 +361,7 @@ function reduceLineCrossings(
           edge.fromLateralOffset = savedFromLane
           edge.toLateralOffset = savedToLane
           sampled.set(edge, savedSample)
+          extents.delete(edge)
         }
       }
     }
@@ -473,7 +501,14 @@ function routeViaGridWithClearance(
     startY = ys.indexOf(start.y)
   const endX = xs.indexOf(end.x),
     endY = ys.indexOf(end.y)
-  type State = { ix: number; iy: number; axis: 'h' | 'v' | ''; cost: number; key: string }
+  type State = {
+    ix: number
+    iy: number
+    axis: 'h' | 'v' | ''
+    cost: number
+    key: string
+    order: number
+  }
   const keyOf = (ix: number, iy: number, axis: State['axis']) => `${ix}:${iy}:${axis}`
   const first: State = {
     ix: startX,
@@ -481,15 +516,53 @@ function routeViaGridWithClearance(
     axis: sn.x ? 'h' : 'v',
     cost: 0,
     key: keyOf(startX, startY, sn.x ? 'h' : 'v'),
+    order: 0,
   }
+  // The visibility grid can contain thousands of states. Sorting the entire
+  // frontier before every pop dominates routing on a dense topology. A stable
+  // min-heap keeps the same cost/insertion tie-break as Array.sort.
   const queue: State[] = [first]
+  let nextOrder = 1
+  const before = (a: State, b: State) => a.cost < b.cost || (a.cost === b.cost && a.order < b.order)
+  const push = (value: State) => {
+    let index = queue.length
+    queue.push(value)
+    while (index > 0) {
+      const parent = Math.floor((index - 1) / 2)
+      const candidate = queue[parent]
+      if (!candidate || !before(value, candidate)) break
+      queue[index] = candidate
+      index = parent
+    }
+    queue[index] = value
+  }
+  const pop = (): State | undefined => {
+    const first = queue[0]
+    const last = queue.pop()
+    if (!first || !last || queue.length === 0) return first
+    let index = 0
+    while (true) {
+      const left = index * 2 + 1
+      if (left >= queue.length) break
+      const right = left + 1
+      const child =
+        right < queue.length && queue[right] && queue[left] && before(queue[right], queue[left])
+          ? right
+          : left
+      const next = queue[child]
+      if (!next || !before(next, last)) break
+      queue[index] = next
+      index = child
+    }
+    queue[index] = last
+    return first
+  }
   const costs = new Map([[first.key, 0]])
   const previous = new Map<string, string>()
   const states = new Map([[first.key, first]])
   let found: State | undefined
   while (queue.length) {
-    queue.sort((a, b) => a.cost - b.cost)
-    const state = queue.shift()
+    const state = pop()
     if (!state || state.cost !== costs.get(state.key)) continue
     if (state.ix === endX && state.iy === endY) {
       found = state
@@ -518,11 +591,11 @@ function routeViaGridWithClearance(
         (state.axis !== axis ? DETOUR_TURN_COST : 0)
       const key = keyOf(ix, iy, axis)
       if (cost >= (costs.get(key) ?? Infinity)) continue
-      const next: State = { ix, iy, axis, cost, key }
+      const next: State = { ix, iy, axis, cost, key, order: nextOrder++ }
       costs.set(key, cost)
       previous.set(key, state.key)
       states.set(key, next)
-      queue.push(next)
+      push(next)
     }
   }
   if (!found) return null
